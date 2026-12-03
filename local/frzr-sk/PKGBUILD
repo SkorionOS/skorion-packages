@@ -14,7 +14,8 @@ depends=('btrfs-progs' 'parted' 'libnewt' 'dosfstools' 'jq' 'util-linux' 'dmidec
 makedepends=('git')
 
 # Use a fixed SkorionOS/frzr snapshot. The pin must be reachable from stable
-# before this recipe is merged. Bump pkgver or pkgrel when updating it.
+# before this recipe is merged.
+# When changing _commit, bump pkgver or pkgrel so version checks trigger a rebuild.
 _commit=35506846ee189c379f679d03df05e765399e6df5
 source=("git+$url#commit=${_commit}")
 md5sums=('SKIP')
@@ -22,8 +23,7 @@ md5sums=('SKIP')
 backup=('etc/frzr-sk.conf')
 
 package() {
-  mkdir -p "$pkgdir/usr/bin"
-  mkdir -p "$pkgdir/etc/systemd/system"
+  install -dm755 "$pkgdir/usr/bin" "$pkgdir/etc/systemd/system"
   install -m 755 "$srcdir/$_pkgname/frzr-bootstrap" "$pkgdir/usr/bin"
   install -m 755 "$srcdir/$_pkgname/frzr-deploy" "$pkgdir/usr/bin"
   install -m 755 "$srcdir/$_pkgname/__frzr-deploy" "$pkgdir/usr/bin"
