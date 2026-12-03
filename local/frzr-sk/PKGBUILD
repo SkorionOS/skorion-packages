@@ -11,20 +11,15 @@ conflicts=('frzr')
 url="https://github.com/SkorionOS/frzr"
 license=('MIT')
 depends=('btrfs-progs' 'parted' 'libnewt' 'dosfstools' 'jq' 'util-linux' 'dmidecode' 'zstd' 'xz' 'aria2')
-makedepends=('fakeroot' 'git')
+makedepends=('git')
 
-# SkorionOS 3.5.4 snapshot with the frzr-unlock audit logging change.
-_commit=320b48e0a2bb7e59f9e7e1a3c7bd01193c3ec8ed
+# Use a fixed SkorionOS/frzr snapshot. The pin must be reachable from stable
+# before this recipe is merged. Bump pkgver or pkgrel when updating it.
+_commit=35506846ee189c379f679d03df05e765399e6df5
 source=("git+$url#commit=${_commit}")
 md5sums=('SKIP')
 
 backup=('etc/frzr-sk.conf')
-
-# pkgver() {
-#     cd "$srcdir/$_pkgname"
-#     # printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
-#     git describe --long --tags | sed 's/\([^-]*-g\)/r\1/;s/-/./g'
-# }
 
 package() {
   mkdir -p "$pkgdir/usr/bin"
