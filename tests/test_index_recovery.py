@@ -26,6 +26,7 @@ def load_script(name, filename):
     return module
 
 
+publication = load_script("publication", "download-release-packages.py")
 release_assets = load_script("release_assets", "release_assets.py")
 with mock.patch.dict(sys.modules, {"release_assets": release_assets}):
     recovery = load_script("repair_repo_index", "repair-repo-index.py")
@@ -101,6 +102,18 @@ class ReleaseAssetDownloadTests(unittest.TestCase):
                     release_assets.download({**self.asset, **changes}, self.root)
                 urlopen.assert_not_called()
                 self.assertEqual(self.target.read_bytes(), b"previous good asset")
+
+
+class SnapshotSelectionTests(unittest.TestCase):
+    def test_selected_download_rejects_concurrent_package_change(self):
+        package = asset("example-1-1-any.pkg.tar.zst", b"package")
+        changed = {**package, "id": 2}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
+            publication, "release_assets", side_effect=[[package], [changed]]
+        ), mock.patch.object(publication, "fetch", side_effect=lambda url, path: path.write_bytes(b"package")), \
+             mock.patch.object(sys, "argv", ["download", "example/packages", "--output", directory]):
+            with self.assertRaisesRegex(ValueError, "changed during download"):
+                publication.main()
 
 
 class RecoveryVerificationTests(unittest.TestCase):

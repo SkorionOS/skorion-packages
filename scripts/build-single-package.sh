@@ -21,6 +21,62 @@ mkdir -p "$OUTPUT_DIR" "$WORK_DIR"
 
 echo "==> 构建包: $PACKAGE_NAME (类型: $PACKAGE_TYPE)"
 
+prefetch_mesa_srcdest() {
+    local srcdest="$1"
+    local repo_url="https://gitlab.freedesktop.org/mesa/mesa.git"
+    local mirror_dir="$srcdest/mesa"
+    local expected_commit="${MESA_SOURCE_COMMIT:-}"
+    local attempt fetch_failures=0 origin_url
+
+    mkdir -p "$srcdest"
+    for attempt in 1 2 3 4 5; do
+        if [ -d "$mirror_dir" ]; then
+            origin_url=$(git -C "$mirror_dir" -c safe.bareRepository=all config --get remote.origin.url 2>/dev/null || true)
+            if [ "${origin_url%.git}" != "${repo_url%.git}" ]; then
+                echo "==> 清理无效的 Mesa 源码缓存目录: $mirror_dir" >&2
+                rm -rf "$mirror_dir"
+                fetch_failures=0
+            fi
+        fi
+
+        if [ ! -d "$mirror_dir" ] || [ -z "$(ls -A "$mirror_dir" 2>/dev/null)" ]; then
+            rm -rf "$mirror_dir"
+            echo "==> 预拉取 Mesa 源码镜像到 $mirror_dir (尝试 $attempt/5)"
+            if git -c http.version=HTTP/1.1 clone --origin=origin --mirror "$repo_url" "$mirror_dir"; then
+                if [ -z "$expected_commit" ] || git -C "$mirror_dir" -c safe.bareRepository=all cat-file -e "${expected_commit}^{commit}" 2>/dev/null; then
+                    return 0
+                fi
+                echo "⚠ 预拉取镜像缺少提交 $expected_commit" >&2
+            fi
+            rm -rf "$mirror_dir"
+        else
+            if [ -n "$expected_commit" ] && git -C "$mirror_dir" -c safe.bareRepository=all cat-file -e "${expected_commit}^{commit}" 2>/dev/null; then
+                return 0
+            fi
+            echo "==> 更新 Mesa 源码缓存 $mirror_dir (尝试 $attempt/5)"
+            if git -C "$mirror_dir" -c safe.bareRepository=all -c http.version=HTTP/1.1 fetch --all -p; then
+                if [ -z "$expected_commit" ] || git -C "$mirror_dir" -c safe.bareRepository=all cat-file -e "${expected_commit}^{commit}" 2>/dev/null; then
+                    return 0
+                fi
+                echo "⚠ 更新后镜像仍缺少提交 $expected_commit" >&2
+            fi
+            fetch_failures=$((fetch_failures + 1))
+            if [ "$fetch_failures" -ge 3 ]; then
+                echo "==> 增量更新连续失败，重建 Mesa 源码镜像: $mirror_dir" >&2
+                rm -rf "$mirror_dir"
+                fetch_failures=0
+            fi
+        fi
+
+        if [ "$attempt" -lt 5 ]; then
+            sleep $((attempt * 5))
+        fi
+    done
+
+    echo "==> 错误: 无法预拉取 Mesa 源码到 $mirror_dir" >&2
+    return 1
+}
+
 # =============================================================================
 # 构建 AUR 包
 # =============================================================================
@@ -67,7 +123,28 @@ if [ "$PACKAGE_TYPE" = "aur" ]; then
     # Apply after checkout so pinned recipes receive the same normalization.
     case "$PACKAGE_NAME" in
         mesa-git|lib32-mesa-git)
+            if [ -n "${MESA_SOURCE_COMMIT:-}" ]; then
+                [[ "$MESA_SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
+                mesa_source='mesa::git+https://gitlab.freedesktop.org/mesa/mesa.git#branch=main'
+                occurrences=$(grep -Fo -- "$mesa_source" PKGBUILD | wc -l)
+                if [ "$occurrences" -ne 1 ]; then
+                    echo "Unexpected Mesa VCS source entry; refusing an unpinned build" >&2
+                    exit 1
+                fi
+                sed -i "s|\(mesa::git+https://gitlab[.]freedesktop[.]org/mesa/mesa[.]git\)#branch=main\(['\"]\)|\1#commit=$MESA_SOURCE_COMMIT\2|" PKGBUILD
+                grep -Fq -- "mesa::git+https://gitlab.freedesktop.org/mesa/mesa.git#commit=$MESA_SOURCE_COMMIT" PKGBUILD
+                if [ "$(grep -cFx 'pkgver() {' PKGBUILD)" -ne 1 ]; then
+                    echo "Unexpected Mesa pkgver function; cannot verify the pinned checkout" >&2
+                    exit 1
+                fi
+                # makepkg enters srcdir for pkgver. Check the actual full SHA
+                # before building, rather than only its filename abbreviation.
+                sed -i '/^pkgver() {$/a\    [[ $(git -C mesa rev-parse HEAD) == '"$MESA_SOURCE_COMMIT"' ]] || return 1' PKGBUILD
+            fi
             sed -E -i "s/(['\"])libLLVM[.]so=[0-9][0-9.]*-(32|64)\\1/\\1libLLVM.so\\1/g" PKGBUILD
+            if [ -n "${SRCDEST:-}" ] && grep -Fq -- 'mesa::git+https://gitlab.freedesktop.org/mesa/mesa.git' PKGBUILD; then
+                prefetch_mesa_srcdest "$SRCDEST"
+            fi
             ;;
     esac
 
@@ -143,4 +220,3 @@ done
 
 echo "==> 构建完成: $PACKAGE_NAME"
 ls -lh *.pkg.tar.zst 2>/dev/null || echo "警告: 未找到构建的包"
-

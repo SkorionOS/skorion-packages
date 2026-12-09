@@ -9,7 +9,14 @@ if [ -z "$GITHUB_REPOSITORY" ]; then
   exit 1
 fi
 
-pacman -Sy --noconfirm pacman-contrib curl
+# Mesa git packages must enter the indexes as a verified pair, never here.
+shopt -s nullglob
+for package in output/mesa-git-*.pkg.tar.zst output/lib32-mesa-git-*.pkg.tar.zst; do
+  echo "Mesa git is not eligible for direct incremental indexing: $package" >&2
+  exit 1
+done
+
+pacman -Syu --noconfirm pacman-contrib curl
 root="$PWD"
 staging=$(mktemp -d "$root/.repo-update.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
@@ -17,10 +24,10 @@ trap 'rm -rf "$staging"' EXIT
 for index in skorion.db.tar.gz skorion.files.tar.gz; do
   echo "Downloading existing $index"
   # HTTP errors, timeouts and invalid archives must abort before repo-add/upload.
-  curl --fail --show-error --location --retry 4 --retry-all-errors \
-    --connect-timeout 20 --max-time 180 \
+  curl --fail --show-error --location --http1.1 --retry 4 --retry-all-errors \
+    --connect-timeout 30 --max-time 300 \
     "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/$index" \
-    --output "$staging/$index"
+    -o "$staging/$index"
   if [ ! -s "$staging/$index" ] || ! tar -tzf "$staging/$index" > "$staging/$index.list"; then
     echo "Invalid existing $index; refusing to replace the published repository" >&2
     exit 1
@@ -38,7 +45,6 @@ if ! cmp -s "$staging/db-packages" "$staging/files-packages"; then
 fi
 old_count=$(wc -l < "$staging/db-packages")
 
-shopt -s nullglob
 packages=("$root"/output/*.pkg.tar.zst)
 if [ "${#packages[@]}" -eq 0 ]; then
   echo "No new packages to add" >&2
