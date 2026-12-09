@@ -34,7 +34,7 @@ on:
         default: 'INFO'
 
 concurrency:
-  group: package-repository-${{ github.repository }}
+  group: skorion-release-publication
   cancel-in-progress: false
 
 env:
@@ -46,6 +46,8 @@ jobs:
   # ===========================================================================
   list-packages:
     name: Detect Updates
+    # Explicit index repair commits must not build or publish unrelated packages.
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[repair-index]')
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
@@ -474,7 +476,8 @@ jobs:
     name: Generate Snapshot Repository
     runs-on: ubuntu-latest
     if: |
-      always() && 
+      always() &&
+      needs.list-packages.result == 'success' &&
       (github.event_name == 'schedule' || github.event.inputs.create_snapshot == 'true') &&
       needs.build-packages.result != 'cancelled'
     container:
@@ -581,6 +584,7 @@ jobs:
     runs-on: ubuntu-latest
     if: |
       always() &&
+      needs.list-packages.result == 'success' &&
       github.event_name != 'schedule' &&
       github.event.inputs.create_snapshot != 'true' &&
       needs.build-packages.result != 'cancelled' &&

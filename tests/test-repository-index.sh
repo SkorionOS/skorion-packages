@@ -36,8 +36,7 @@ while [ "$#" -gt 0 ]; do
   if [ "$1" = '-o' ]; then shift; output="$1"; fi
   shift
 done
-cp "remote/$output" "$output"
-printf 200
+cp "remote/${output##*/}" "$output"
 EOF
 chmod +x bin/curl
 PATH="$work/bin:$PATH" bash "$root/scripts/update-repo-database.sh" example/fixture

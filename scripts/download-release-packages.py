@@ -157,6 +157,19 @@ def download_packages(assets, output, entries=None):
             temporary.unlink(missing_ok=True)
 
 
+def package_manifest(assets):
+    # Index assets can change independently; only the package set is relevant here.
+    return {a['name']: (a.get('id'), a['size'], a.get('digest'), a.get('updated_at'))
+            for a in assets if unquote(a['name']).endswith('.pkg.tar.zst')}
+
+
+def release_assets(url):
+    with tempfile.TemporaryDirectory() as directory:
+        metadata = Path(directory) / 'release.json'
+        fetch(url, metadata)
+        return json.loads(metadata.read_text())['assets']
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('repository')
@@ -165,10 +178,8 @@ def main():
     parser.add_argument('--database', type=Path, help='Download exactly this database package set')
     parser.add_argument('--check-database', type=Path, help='Check database against selected latest versions; no package downloads')
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as directory:
-        metadata = Path(directory) / 'release.json'
-        fetch(f'https://api.github.com/repos/{args.repository}/releases/tags/{args.tag}', metadata)
-        assets = json.loads(metadata.read_text())['assets']
+    url = f'https://api.github.com/repos/{args.repository}/releases/tags/{args.tag}'
+    assets = release_assets(url)
     if args.database:
         entries = database_entries(args.database)
         selected = [a for a in assets if unquote(a['name']) in entries]
@@ -182,6 +193,8 @@ def main():
             raise SystemExit(1)
     else:
         download_packages(selected, args.output, entries)
+        if package_manifest(assets) != package_manifest(release_assets(url)):
+            raise ValueError('Release packages changed during download; refusing to publish')
         print(f'Verified {len(selected)} packages; all release history retained')
 
 

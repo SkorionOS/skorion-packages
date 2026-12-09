@@ -1,62 +1,70 @@
 #!/bin/bash
-# Update repository database (runs in Arch Linux container)
-# Usage: update-repo-database.sh <github-repository>
-
+# Update both indexes without treating a failed download as an empty repository.
+# Initial publication/recovery is deliberately a separate, explicit operation.
 set -euo pipefail
 
 GITHUB_REPOSITORY="${1:-}"
 if [ -z "$GITHUB_REPOSITORY" ]; then
-  echo "Error: GITHUB_REPOSITORY not provided"
+  echo "Error: GITHUB_REPOSITORY not provided" >&2
   exit 1
 fi
 
-# Mesa git packages must enter the indexes via the complete-pair selector,
-# never through a matrix job's generic one-package update.
+# Mesa git packages must enter the indexes as a verified pair, never here.
 shopt -s nullglob
 for package in output/mesa-git-*.pkg.tar.zst output/lib32-mesa-git-*.pkg.tar.zst; do
-    echo "Mesa git is not eligible for direct incremental indexing: $package" >&2
-    exit 1
+  echo "Mesa git is not eligible for direct incremental indexing: $package" >&2
+  exit 1
 done
-shopt -u nullglob
 
-echo "==> Updating repository database"
-
-# Install necessary tools
 pacman -Syu --noconfirm pacman-contrib curl
+root="$PWD"
+staging=$(mktemp -d "$root/.repo-update.XXXXXX")
+trap 'rm -rf "$staging"' EXIT
 
-# Clean up old files
-rm -f skorion.db.tar.gz skorion.files.tar.gz skorion.db skorion.files
-
-# Download both indexes so repo-add preserves unaffected packages and file lists.
-# Only a definite HTTP 404 means absent; transient failures/corruption fail closed.
-download_index() {
-  local filename="$1" status
-  if status=$(curl -fSL --http1.1 --retry 4 --retry-all-errors \
-      --connect-timeout 30 --max-time 300 --write-out '%{http_code}' \
-      "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/$filename" \
-      -o "$filename"); then
-    tar -tzf "$filename" >/dev/null
-    return 0
-  elif [ "$status" = "404" ]; then
-    rm -f "$filename"
-    return 0
-  else
-    echo "Cannot download $filename (HTTP $status)" >&2
-    return 1
+for index in skorion.db.tar.gz skorion.files.tar.gz; do
+  echo "Downloading existing $index"
+  # HTTP errors, timeouts and invalid archives must abort before repo-add/upload.
+  curl --fail --show-error --location --http1.1 --retry 4 --retry-all-errors \
+    --connect-timeout 30 --max-time 300 \
+    "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/$index" \
+    -o "$staging/$index"
+  if [ ! -s "$staging/$index" ] || ! tar -tzf "$staging/$index" > "$staging/$index.list"; then
+    echo "Invalid existing $index; refusing to replace the published repository" >&2
+    exit 1
   fi
-}
-download_index skorion.db.tar.gz
-download_index skorion.files.tar.gz
-if { [ -f skorion.db.tar.gz ] && [ ! -f skorion.files.tar.gz ]; } || \
-   { [ ! -f skorion.db.tar.gz ] && [ -f skorion.files.tar.gz ]; }; then
-  echo "Incomplete live index pair; refusing a partial update" >&2
+  if ! grep -q '/desc$' "$staging/$index.list"; then
+    echo "Empty existing $index; use explicit index recovery" >&2
+    exit 1
+  fi
+done
+sort "$staging/skorion.db.tar.gz.list" | grep '/desc$' > "$staging/db-packages"
+sort "$staging/skorion.files.tar.gz.list" | grep '/desc$' > "$staging/files-packages"
+if ! cmp -s "$staging/db-packages" "$staging/files-packages"; then
+  echo "Existing package and file indexes disagree; use explicit recovery" >&2
   exit 1
 fi
-repo-add skorion.db.tar.gz output/*.pkg.tar.zst
+old_count=$(wc -l < "$staging/db-packages")
 
-# Create symlinks
+packages=("$root"/output/*.pkg.tar.zst)
+if [ "${#packages[@]}" -eq 0 ]; then
+  echo "No new packages to add" >&2
+  exit 1
+fi
+(
+  cd "$staging"
+  repo-add skorion.db.tar.gz "${packages[@]}"
+  for index in skorion.db.tar.gz skorion.files.tar.gz; do
+    tar -tzf "$index" > "$index.list"
+    grep -q '/desc$' "$index.list"
+  done
+  sort skorion.db.tar.gz.list | grep '/desc$' > db-packages
+  sort skorion.files.tar.gz.list | grep '/desc$' > files-packages
+  cmp -s db-packages files-packages
+  test "$(wc -l < db-packages)" -ge "$old_count"
+)
+# Publishable files are only replaced after the complete update succeeds.
+cp "$staging/skorion.db.tar.gz" "$root/skorion.db.tar.gz"
+cp "$staging/skorion.files.tar.gz" "$root/skorion.files.tar.gz"
 ln -sf skorion.db.tar.gz skorion.db
 ln -sf skorion.files.tar.gz skorion.files
-
-echo "✓ Database update complete"
-
+echo "Database update complete"

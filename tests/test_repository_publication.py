@@ -125,6 +125,8 @@ class IncrementalIndexTests(unittest.TestCase):
                 root = Path(directory)
                 binary = root / 'bin'
                 binary.mkdir()
+                (root / 'output').mkdir()
+                (root / 'output' / 'new-1-1-any.pkg.tar.zst').touch()
                 with tarfile.open(root / 'fixture.tar.gz', 'w:gz') as archive:
                     data = b'existing index entry'
                     member = tarfile.TarInfo('existing-1/desc')
@@ -137,7 +139,7 @@ while [ "$#" -gt 0 ]; do
   if [ "$1" = '-o' ]; then shift; output="$1"; fi
   shift
 done
-case "$SCENARIO:$output" in
+case "$SCENARIO:${output##*/}" in
   network:*) printf 503; exit 22;;
   corrupt:*) printf broken > "$output"; printf 200;;
   one_missing:skorion.files.tar.gz|both_missing:*) printf 404; exit 22;;
@@ -148,17 +150,18 @@ esac
 if [ "$SCENARIO" = success ]; then
   test -f skorion.db.tar.gz && test -f skorion.files.tar.gz || exit 10
 fi
-touch repo-add-called
+touch "$CALL_MARKER"
 """,
                 }
                 for name, text in scripts.items():
                     path = binary / name
                     path.write_text(text)
                     path.chmod(0o755)
-                env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'], SCENARIO=scenario)
+                env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'],
+                           SCENARIO=scenario, CALL_MARKER=str(root / 'repo-add-called'))
                 result = subprocess.run(['bash', str(ROOT / 'scripts/update-repo-database.sh'), 'owner/repo'],
                                         cwd=root, env=env, capture_output=True, text=True)
-                expected_success = scenario in ('success', 'both_missing')
+                expected_success = scenario == 'success'  # Missing indexes require explicit recovery.
                 self.assertEqual(result.returncode == 0, expected_success, result.stdout + result.stderr)
                 self.assertEqual((root / 'repo-add-called').exists(), expected_success)
 
@@ -177,13 +180,10 @@ class PublicationWorkflowTests(unittest.TestCase):
         document = yaml.load((ROOT / '.github/workflows/cleanup-duplicates.yml').read_text(), Loader=yaml.BaseLoader)
         self.assertEqual(document['on']['workflow_dispatch']['inputs']['dry_run']['default'], 'true')
 
-    def test_database_container_full_upgrade_and_both_indexes(self):
+    def test_database_container_full_upgrade(self):
         text = (ROOT / 'scripts/update-repo-database.sh').read_text()
         self.assertIn('pacman -Syu --noconfirm pacman-contrib curl', text)
         self.assertNotIn('pacman -Sy --', text)
-        self.assertIn('download_index skorion.db.tar.gz', text)
-        self.assertIn('download_index skorion.files.tar.gz', text)
-        self.assertIn('"$status" = "404"', text)
 
     def test_manual_validation_has_empty_build_matrix(self):
         text = (ROOT / '.github/workflows/validate.yml').read_text()
