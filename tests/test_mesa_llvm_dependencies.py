@@ -152,7 +152,7 @@ case "$*" in
         ;;
     *"clone --origin=origin --mirror https://gitlab.freedesktop.org/mesa/mesa.git "*)
         mkdir -p "{srcdest}/mesa"
-        touch "{srcdest}/mesa/.has_commit"
+        touch "{srcdest}/mesa/HEAD" "{srcdest}/mesa/.has_commit"
         exit 0
         ;;
     *"fetch --all -p"*)
