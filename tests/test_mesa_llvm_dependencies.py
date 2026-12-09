@@ -187,6 +187,7 @@ exit 1
         # Warm mirror missing expected commit retries transient fetch without wiping cache.
         log.unlink()
         (srcdest / "mesa/.has_commit").unlink()
+        (package_dir / "PKGBUILD").write_text(recipe)
         result = subprocess.run(
             ["bash", str(SCRIPT), "lib32-mesa-git", "aur"],
             env=dict(self.env, SRCDEST=str(srcdest), MESA_SOURCE_COMMIT=commit),
