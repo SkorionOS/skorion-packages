@@ -126,6 +126,90 @@ cp PKGBUILD "$CAPTURED_PKGBUILD"
         rules = (ROOT / "pkgbuild-patches.conf").read_text()
         self.assertNotIn("libLLVM.so=", rules)
 
+    def test_mesa_srcdest_prefetch_uses_http1_and_retries_without_wiping_warm_cache(self):
+        commit = "6f23942285e" + "1" * 29
+        recipe = (
+            "source=('mesa::git+https://gitlab.freedesktop.org/mesa/mesa.git#branch=main')\n"
+            "pkgver() {\n    echo test-version\n}\n"
+        )
+        srcdest = self.root / "srcdest"
+        log = self.root / "git.log"
+        fail_file = self.root / "fail-count"
+        self.write_command("sleep", "exit 0\n")
+        self.write_command("git", f'''
+echo "$*" >> "{log}"
+case "$*" in
+    "pull") exit 0 ;;
+    *"config --get remote.origin.url")
+        echo "https://gitlab.freedesktop.org/mesa/mesa.git"
+        exit 0
+        ;;
+    *"cat-file -e {commit}^{{commit}}"*)
+        if [ -f "$PWD/.has_commit" ] || [ -f "{srcdest}/mesa/.has_commit" ]; then
+            exit 0
+        fi
+        exit 1
+        ;;
+    *"clone --origin=origin --mirror https://gitlab.freedesktop.org/mesa/mesa.git "*)
+        mkdir -p "{srcdest}/mesa"
+        touch "{srcdest}/mesa/HEAD" "{srcdest}/mesa/.has_commit"
+        exit 0
+        ;;
+    *"fetch --all -p"*)
+        count=0
+        if [ -f "{fail_file}" ]; then
+            count=$(cat "{fail_file}")
+        fi
+        if [ "$count" -lt 1 ]; then
+            echo $((count + 1)) > "{fail_file}"
+            exit 1
+        fi
+        touch "{srcdest}/mesa/.has_commit"
+        exit 0
+        ;;
+esac
+exit 1
+''')
+        package_dir = self.work / "lib32-mesa-git"
+        package_dir.mkdir(exist_ok=True)
+        (package_dir / "PKGBUILD").write_text(recipe)
+
+        # Fresh SRCDEST clones mirror with HTTP/1.1.
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "lib32-mesa-git", "aur"],
+            env=dict(self.env, SRCDEST=str(srcdest), MESA_SOURCE_COMMIT=commit),
+            text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = log.read_text().splitlines()
+        self.assertTrue(any("-c http.version=HTTP/1.1 clone --origin=origin --mirror https://gitlab.freedesktop.org/mesa/mesa.git" in line for line in calls), calls)
+
+        # Warm mirror missing expected commit retries transient fetch without wiping cache.
+        log.unlink()
+        (srcdest / "mesa/.has_commit").unlink()
+        (package_dir / "PKGBUILD").write_text(recipe)
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "lib32-mesa-git", "aur"],
+            env=dict(self.env, SRCDEST=str(srcdest), MESA_SOURCE_COMMIT=commit),
+            text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = log.read_text().splitlines()
+        fetch_calls = [line for line in calls if "fetch --all -p" in line]
+        self.assertEqual(len(fetch_calls), 2, calls)
+        self.assertTrue(all("-c http.version=HTTP/1.1" in line for line in fetch_calls), fetch_calls)
+        self.assertFalse(any("clone --origin=origin --mirror" in line for line in calls), calls)
+
+    def test_container_and_workflow_wire_http1_and_srcdest(self):
+        setup_env = (ROOT / "scripts" / "setup-archlinux-build-env.sh").read_text()
+        self.assertIn("git config --system http.version HTTP/1.1", setup_env)
+        container = (ROOT / "scripts" / "build-in-container.sh").read_text()
+        self.assertIn("/etc/makepkg.conf", container)
+        self.assertIn("SRCDEST=%q", container)
+        workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text()
+        self.assertIn("git config --system http.version HTTP/1.1", workflow)
+        self.assertIn('mv /tmp/makepkg-cache/mesa "$PACKAGE_SRCDEST/mesa"', workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

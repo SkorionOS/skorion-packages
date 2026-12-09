@@ -83,6 +83,7 @@ jobs:
           # cargo, rust: Rust 项目的 pkgver() 可能需要
           # jq, curl, tar, findutils, meson: 脚本依赖
           pacman -S --noconfirm base-devel git svn mercurial bzr cargo rust jq curl tar findutils sudo meson python
+          git config --system http.version HTTP/1.1
       
       - name: Clean up stale locks from previous runs
         run: |
@@ -351,6 +352,9 @@ jobs:
           PACKAGE_SRCDEST="/tmp/makepkg-cache/${{ matrix.package }}"
           mkdir -p "$PACKAGE_SRCDEST"
           chmod 777 "$PACKAGE_SRCDEST"
+          if [ "$MESA_BUILD" = "true" ] && [ -d "/tmp/makepkg-cache/mesa" ] && [ ! -e "$PACKAGE_SRCDEST/mesa" ]; then
+            mv /tmp/makepkg-cache/mesa "$PACKAGE_SRCDEST/mesa"
+          fi
           
           docker run --rm \
             -v "$GITHUB_WORKSPACE:/workspace" \

@@ -34,6 +34,10 @@ if [ -n "$SRCDEST" ]; then
   # 确保 builder 用户有权限访问缓存目录
   mkdir -p "$SRCDEST"
   chown -R builder:builder "$SRCDEST"
+  # pikaur does not forward SRCDEST from env into makepkg's devel check;
+  # persist it in /etc/makepkg.conf so both devel check and build reuse it.
+  sed -i '/^[#[:space:]]*SRCDEST=/d' /etc/makepkg.conf
+  printf 'SRCDEST=%q\n' "$SRCDEST" >> /etc/makepkg.conf
 fi
 
 sudo -u builder bash -c "
@@ -46,4 +50,3 @@ sudo -u builder bash -c "
 "
 
 echo "✓ Build complete"
-
