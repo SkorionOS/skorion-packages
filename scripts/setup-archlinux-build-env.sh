@@ -65,6 +65,8 @@ echo "  → Installing dependencies packages: $DEPENDENCIES_PACKAGES"
 echo "  → Installing base packages"
 pacman -Su --noconfirm
 pacman -S --noconfirm $DEPENDENCIES_PACKAGES
+# Force HTTP/1.1 for Git remotes to avoid HTTP/2 curl 92 stream resets on GitLab/AUR.
+git config --system http.version HTTP/1.1
 # 不清理缓存，保留已下载的包供下次复用（通过 GitHub Actions cache 持久化）
 # pacman -Sc --noconfirm
 
