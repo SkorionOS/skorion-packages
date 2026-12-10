@@ -16,7 +16,7 @@ for package in output/mesa-git-*.pkg.tar.zst output/lib32-mesa-git-*.pkg.tar.zst
   exit 1
 done
 
-pacman -Syu --noconfirm pacman-contrib curl
+pacman -Syu --noconfirm pacman-contrib curl diffutils
 root="$PWD"
 staging=$(mktemp -d "$root/.repo-update.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
