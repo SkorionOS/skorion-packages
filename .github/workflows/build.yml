@@ -564,6 +564,13 @@ jobs:
           OUTPUT_DIR: ./output
         run: |
           bash scripts/generate-repo.sh
+          # Require all four indexes before handing them to upload-artifact.
+          for index in skorion.db skorion.db.tar.gz skorion.files skorion.files.tar.gz; do
+            if [ ! -s "output/$index" ]; then
+              echo "Missing or empty repository index: $index" >&2
+              exit 1
+            fi
+          done
       
       - name: Upload database artifacts (snapshot mode)
         if: steps.verify-packages.outputs.should-continue == 'true'
@@ -571,8 +578,11 @@ jobs:
         with:
           name: repository-database
           path: |
-            output/*.db*
-            output/*.files*
+            output/skorion.db
+            output/skorion.db.tar.gz
+            output/skorion.files
+            output/skorion.files.tar.gz
+          if-no-files-found: error
           retention-days: 1
 
   # ===========================================================================
@@ -681,11 +691,11 @@ jobs:
         with:
           tag_name: latest
           files: |
-            output/*.db.tar.gz
-            output/*.files.tar.gz
-            output/*.db
-            output/*.files
-          fail_on_unmatched_files: false
+            output/skorion.db
+            output/skorion.db.tar.gz
+            output/skorion.files
+            output/skorion.files.tar.gz
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       
@@ -829,7 +839,11 @@ jobs:
             sudo pacman -Sy
             sudo pacman -S <package-name>
             ```
-          files: output/*
+          files: |
+            output/skorion.db
+            output/skorion.db.tar.gz
+            output/skorion.files
+            output/skorion.files.tar.gz
           fail_on_unmatched_files: true
           prerelease: false
         env:

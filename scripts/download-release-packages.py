@@ -157,10 +157,45 @@ def download_packages(assets, output, entries=None):
             temporary.unlink(missing_ok=True)
 
 
+MANIFEST_FIELDS = ('id', 'size', 'digest', 'updated_at')
+MANIFEST_REPORT_LIMIT = 20
+
+
 def package_manifest(assets):
     # Index assets can change independently; only the package set is relevant here.
     return {a['name']: (a.get('id'), a['size'], a.get('digest'), a.get('updated_at'))
             for a in assets if unquote(a['name']).endswith('.pkg.tar.zst')}
+
+
+def verify_package_manifest(before_assets, after_assets, selected):
+    before = package_manifest(before_assets)
+    after = package_manifest(after_assets)
+    if before == after:
+        return
+
+    # Preserve the strict comparison of ALL package assets (including history).
+    # Log bounded, deterministic names and field names, never URLs or credentials.
+    selected_names = {unquote(a['name']) for a in selected}
+    added = after.keys() - before.keys()
+    removed = before.keys() - after.keys()
+    changed = {name for name in before.keys() & after.keys() if before[name] != after[name]}
+    print(f'Release manifest difference: added={len(added)} removed={len(removed)} changed={len(changed)}',
+          flush=True)
+    rows = sorted(added | removed | changed)
+    for name in rows[:MANIFEST_REPORT_LIMIT]:
+        membership = 'yes' if unquote(name) in selected_names else 'no'
+        if name in added:
+            detail = 'added'
+        elif name in removed:
+            detail = 'removed'
+        else:
+            fields = ','.join(field for field, old, new in zip(MANIFEST_FIELDS, before[name], after[name])
+                              if old != new)
+            detail = f'changed={fields}'
+        print(f'  {json.dumps(name)} selected={membership} {detail}', flush=True)
+    if len(rows) > MANIFEST_REPORT_LIMIT:
+        print(f'  ... {len(rows) - MANIFEST_REPORT_LIMIT} more differing package assets', flush=True)
+    raise ValueError('Release packages changed during download; refusing to publish')
 
 
 def release_assets(url):
@@ -193,8 +228,7 @@ def main():
             raise SystemExit(1)
     else:
         download_packages(selected, args.output, entries)
-        if package_manifest(assets) != package_manifest(release_assets(url)):
-            raise ValueError('Release packages changed during download; refusing to publish')
+        verify_package_manifest(assets, release_assets(url), selected)
         print(f'Verified {len(selected)} packages; all release history retained')
 
 

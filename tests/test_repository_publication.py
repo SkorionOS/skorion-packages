@@ -1,4 +1,5 @@
 """Offline regression tests for non-destructive repository publication."""
+from contextlib import redirect_stdout
 import hashlib
 import importlib.util
 import io
@@ -118,6 +119,72 @@ class PackageSetTests(unittest.TestCase):
             self.assertEqual(list(Path(directory).iterdir()), [])
 
 
+class ManifestGuardTests(unittest.TestCase):
+    def test_only_index_metadata_changes_are_ignored(self):
+        package = asset('foo-1-1-any.pkg.tar.zst')
+        before = [package, asset('skorion.db')]
+        after = [asset('skorion.files'), package, asset('skorion.db', b'new-index')]
+        with redirect_stdout(io.StringIO()) as output:
+            module.verify_package_manifest(before, after, [package])
+        self.assertEqual(output.getvalue(), '')
+
+    def test_reports_added_removed_changed_and_selection(self):
+        realtek = dict(asset('rtl88x2bu-dkms-git-5.13.1.r228.dbbd779-1-x86_64.pkg.tar.zst'),
+                       id=42, updated_at='old')
+        historical = dict(asset('foo-0-1-any.pkg.tar.zst'), id=10)
+        removed = asset('bar-1-1-any.pkg.tar.zst')
+        added = asset('baz-1-1-any.pkg.tar.zst')
+        before = [realtek, historical, removed]
+        after = [dict(realtek, id=43, updated_at='new'), dict(historical, size=0, digest=None), added]
+        with redirect_stdout(io.StringIO()) as output, self.assertRaisesRegex(
+                ValueError, 'Release packages changed during download; refusing to publish'):
+            module.verify_package_manifest(before, after, [realtek, removed])
+        log = output.getvalue()
+        self.assertIn('added=1 removed=1 changed=2', log)
+        self.assertIn(f'"{realtek["name"]}" selected=yes changed=id,updated_at', log)
+        self.assertIn(f'"{historical["name"]}" selected=no changed=size,digest', log)
+        self.assertIn(f'"{removed["name"]}" selected=yes removed', log)
+        self.assertIn(f'"{added["name"]}" selected=no added', log)
+        self.assertNotIn('https://', log)
+
+    def test_report_is_bounded_and_sorted(self):
+        packages = [asset(f'foo-{index:02d}-1-any.pkg.tar.zst') for index in range(25)]
+        with redirect_stdout(io.StringIO()) as output, self.assertRaises(ValueError):
+            module.verify_package_manifest([], list(reversed(packages)), [])
+        log = output.getvalue()
+        self.assertIn('added=25 removed=0 changed=0', log)
+        for package in packages[:20]:
+            self.assertIn(package['name'], log)
+        for package in packages[20:]:
+            self.assertNotIn(package['name'], log)
+        self.assertIn('5 more differing package assets', log)
+
+    def test_main_still_refuses_modified_history_after_verified_download(self):
+        selected = asset('foo-1-1-any.pkg.tar.zst')
+        history = dict(asset('foo-0-1-any.pkg.tar.zst'), id=10)
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / 'skorion.db.tar.gz'
+            output = Path(directory) / 'output'
+            # Exercise the dated-snapshot entry point, including DB selection and
+            # real payload hash verification; only the network is mocked.
+            data = (f'%FILENAME%\n{selected["name"]}\n\n%CSIZE%\n{selected["size"]}\n\n'
+                    f'%SHA256SUM%\n{selected["digest"][7:]}\n').encode()
+            with tarfile.open(database_path, 'w:gz') as archive:
+                member = tarfile.TarInfo('foo-1/desc')
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+            argv = ['download-release-packages.py', 'owner/repo', '--database', str(database_path),
+                    '--output', str(output)]
+            with patch('sys.argv', argv), patch.object(module, 'release_assets', side_effect=[
+                    [selected, history], [selected, dict(history, id=11)]]), patch.object(
+                    module, 'fetch', side_effect=lambda url, path: path.write_bytes(b'package')), \
+                    redirect_stdout(io.StringIO()) as log, self.assertRaisesRegex(ValueError, 'refusing to publish'):
+                module.main()
+            self.assertEqual((output / selected['name']).read_bytes(), b'package')
+            self.assertIn('selected=no changed=id', log.getvalue())
+            self.assertNotIn('Verified 1 packages', log.getvalue())
+
+
 class IncrementalIndexTests(unittest.TestCase):
     def test_failed_or_corrupt_download_cannot_truncate_index(self):
         for scenario in ('network', 'corrupt', 'one_missing', 'success', 'both_missing'):
@@ -175,6 +242,59 @@ class PublicationWorkflowTests(unittest.TestCase):
         self.assertIn('--check-database output/skorion.db.tar.gz', text)
         document = yaml.load(text, Loader=yaml.BaseLoader)
         self.assertEqual(document['concurrency']['cancel-in-progress'], 'false')
+
+    def test_snapshot_index_collection_and_release_are_exact(self):
+        document = yaml.load((ROOT / '.github/workflows/build.yml').read_text(), Loader=yaml.BaseLoader)
+        steps = {step['name']: step for job in document['jobs'].values() for step in job['steps']
+                 if 'name' in step}
+        collect = steps['Upload database artifacts (snapshot mode)']['with']
+        publish = steps['Update latest release database (snapshot mode)']['with']
+        repair = steps['Upload complete database and metadata']['with']
+        expected = {'output/skorion.db', 'output/skorion.db.tar.gz',
+                    'output/skorion.files', 'output/skorion.files.tar.gz'}
+        self.assertEqual(collect['if-no-files-found'], 'error')
+        self.assertEqual(publish['fail_on_unmatched_files'], 'true')
+        self.assertEqual(repair['fail_on_unmatched_files'], 'true')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'output').mkdir()
+            for name in expected | {
+                'output/rtl88x2bu-dkms-git-5.13.1.r228.dbbd779-1-x86_64.pkg.tar.zst',
+                'output/foo-1.files123-1-any.pkg.tar.zst', 'output/skorion.db.backup',
+            }:
+                (root / name).touch()
+            for patterns in (collect['path'], publish['files'], repair['files']):
+                self.assertEqual(set(patterns.splitlines()), expected)
+                matched = {str(path.relative_to(root)) for pattern in patterns.splitlines()
+                           for path in root.glob(pattern)}
+                self.assertEqual(matched, expected)
+
+    def test_snapshot_generation_refuses_missing_or_empty_index(self):
+        document = yaml.load((ROOT / '.github/workflows/build.yml').read_text(), Loader=yaml.BaseLoader)
+        step = next(step for step in document['jobs']['generate-snapshot']['steps']
+                    if step.get('name') == 'Generate repository database')
+        # Run the real workflow step against a fake generator in an empty fixture.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'scripts').mkdir()
+            (root / 'output').mkdir()
+            (root / 'scripts/generate-repo.sh').write_text('#!/bin/bash\nexit 0\n')
+            names = ('skorion.db', 'skorion.db.tar.gz', 'skorion.files', 'skorion.files.tar.gz')
+            for name in names:
+                (root / 'output' / name).write_bytes(b'index')
+            for name in names:
+                path = root / 'output' / name
+                for empty in (False, True):
+                    if empty:
+                        path.write_bytes(b"")
+                    else:
+                        path.unlink()
+                    result = subprocess.run(['bash', '-e', '-c', step['run']], cwd=root,
+                                            capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(name, result.stderr)
+                    path.write_bytes(b'index')
+            subprocess.run(['bash', '-e', '-c', step['run']], cwd=root, check=True)
 
     def test_manual_cleanup_defaults_to_read_only(self):
         document = yaml.load((ROOT / '.github/workflows/cleanup-duplicates.yml').read_text(), Loader=yaml.BaseLoader)
