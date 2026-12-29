@@ -36,6 +36,8 @@ makedepends=(
   meson
   pango
 )
+# The freetype tests exercise real monospace and proportional glyph fallback.
+checkdepends=('ttf-dejavu')
 optdepends=(
   'fontconfig: for freetype font rendering'
   'inotify-tools: for kmscon-launch-gui waiting mechanism'
