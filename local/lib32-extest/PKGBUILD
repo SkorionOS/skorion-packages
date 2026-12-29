@@ -1,0 +1,35 @@
+# Maintainer: Toadtoad <kingdomkeepersguy@gmail.com>
+pkgname=lib32-extest
+pkgver=1.0.5
+pkgrel=1
+pkgdesc='X11 XTEST reimplementation primarily for Steam Controller on Wayland '
+url='https://github.com/Supreeeme/extest'
+source=("$pkgname-$pkgver.tar.gz::https://github.com/Supreeeme/extest/archive/refs/tags/$pkgver.tar.gz")
+arch=('x86_64')
+license=('MIT')
+makedepends=('cargo' 'lib32-rust-libs')
+sha256sums=('9945f1e6c2025fc8989eb76e502a38157a7f351bfb1771acbc7967a074aec2d6')
+
+dirname=extest-$pkgver
+
+prepare() {
+  cd "$srcdir/$dirname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "i686-unknown-linux-gnu" # the package requires this target
+}
+
+build () {
+  cd "$srcdir/$dirname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release --all-features --target "i686-unknown-linux-gnu"
+}
+
+package() {
+  cd "$srcdir/$dirname"
+  # The upstream default target changed in 1.0.5. Never publish a mismatched ELF.
+  LC_ALL=C readelf -h target/i686-unknown-linux-gnu/release/libextest.so | grep -Eq 'Class:[[:space:]]+ELF32$' || return 1
+  LC_ALL=C readelf -h target/i686-unknown-linux-gnu/release/libextest.so | grep -Eq 'Machine:[[:space:]]+Intel 80386$' || return 1
+  install -Dm755 target/i686-unknown-linux-gnu/release/libextest.so "${pkgdir}/usr/lib32/libextest.so"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

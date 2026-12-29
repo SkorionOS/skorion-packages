@@ -3,7 +3,7 @@
 pkgname=frzr-sk
 _pkgname=frzr
 pkgver=3.5.4
-pkgrel=2
+pkgrel=3
 pkgdesc="A deployment and update system for read-only btrfs subvolume based operating systems"
 arch=('any')
 provides=('frzr')
@@ -16,7 +16,7 @@ makedepends=('git')
 # Use a fixed SkorionOS/frzr snapshot. The pin must be reachable from stable
 # before this recipe is merged.
 # When changing _commit, bump pkgver or pkgrel so version checks trigger a rebuild.
-_commit=35506846ee189c379f679d03df05e765399e6df5
+_commit=c58d00d13ff4a8484ac4b0fcf088596009708cd3
 source=("git+$url#commit=${_commit}")
 md5sums=('SKIP')
 

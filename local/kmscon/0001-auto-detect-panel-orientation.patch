@@ -1,7 +1,7 @@
 From: SkorionOS packaging maintainers
-Subject: [PATCH] drm: preserve automatic panel orientation on kmscon 10.0
+Subject: [PATCH] drm: preserve automatic panel orientation on kmscon 10.1
 
-Port the original honjow panel-orientation/plane-reset patch to 10.0.4.
+Port the original honjow panel-orientation/plane-reset patch to 10.1.3.
 The renderer now owns one display from construction onward: combine its
 panel correction with --rotate before backend initialization and font
 sizing, and do not reapply it on font changes. Grab keys already pass an
@@ -14,23 +14,21 @@ upstream renderer test to exercise every panel/user combination, backend
 fallback, geometry before set, and rotation across repeated font setup.
 
 diff --git a/src/render/text.c b/src/render/text.c
+index dd14122..710e1b2 100644
 --- a/src/render/text.c
 +++ b/src/render/text.c
-@@ -176,6 +176,13 @@
- 		}
+@@ -158,7 +158,9 @@ int kmscon_text_new(struct kmscon_text **out, const char *backend, enum Orientat
+ 		return -ENOMEM;
  	}
  
-+	/* Since 10.0 the display belongs to this renderer for its whole lifetime.
-+	 * Apply the panel correction once, before backend init and font sizing.
-+	 * Font changes and VT refreshes must not reapply it, and grab-key rotation
-+	 * continues to operate on the effective orientation returned by get(). */
-+	text->orientation = (enum Orientation)(((unsigned int)text->orientation +
+-	text->orientation = orientation;
++	/* Apply automatic panel correction once before backend initialization. */
++	text->orientation = (enum Orientation)(((unsigned int)orientation +
 +			(unsigned int)display_get_panel_orientation(disp)) % 4);
-+
+ 
  	ret = new_text(text, backend);
  	if (ret) {
- 		if (backend)
-@@ -386,6 +393,10 @@
+@@ -370,6 +372,10 @@ enum Orientation kmscon_text_get_orientation(struct kmscon_text *txt)
   */
  int kmscon_text_rotate(struct kmscon_text *txt, enum Orientation orientation)
  {
@@ -42,9 +40,10 @@ diff --git a/src/render/text.c b/src/render/text.c
  		return txt->ops->rotate(txt, orientation);
  	return 0;
 diff --git a/src/render/text.h b/src/render/text.h
+index d19233e..da594de 100644
 --- a/src/render/text.h
 +++ b/src/render/text.h
-@@ -65,6 +65,7 @@
+@@ -65,6 +65,7 @@ struct kmscon_text {
  	unsigned int max_cols;
  	unsigned int max_rows;
  	bool rendering;
@@ -53,9 +52,10 @@ diff --git a/src/render/text.h b/src/render/text.h
  	bool blinking;
  };
 diff --git a/src/video/drm_shared.c b/src/video/drm_shared.c
+index 1f4b0ca..d6fbacc 100644
 --- a/src/video/drm_shared.c
 +++ b/src/video/drm_shared.c
-@@ -144,6 +144,24 @@
+@@ -144,6 +144,24 @@ static int set_drm_object_property(drmModeAtomicReq *req, struct drm_object *obj
  	return drmModeAtomicAddProperty(req, obj->id, prop_id, value);
  }
  
@@ -80,20 +80,20 @@ diff --git a/src/video/drm_shared.c b/src/video/drm_shared.c
  static bool is_crtc_in_use(struct video *video, uint32_t crtc_id)
  {
  	struct display *disp;
-@@ -609,6 +627,12 @@
- 	if (set_drm_object_property(req, plane, "CRTC_W", width) < 0)
- 		return -1;
+@@ -661,6 +679,12 @@ int drm_prepare_commit(int fd, struct drm_display *ddrm, drmModeAtomicReq *req,
  	if (set_drm_object_property(req, plane, "CRTC_H", height) < 0)
-+		return -1;
-+
+ 		return -1;
+ 
 +	/* A previous VT owner may leave hardware rotation enabled. kmscon rotates
 +	 * in software, so reset the primary plane on every atomic commit. Drivers
 +	 * without this optional property and the legacy path remain supported. */
 +	if (set_drm_object_property_optional(req, plane, "rotation", DRM_MODE_ROTATE_0) < 0)
- 		return -1;
- 
++		return -1;
++
  	if (ddrm->damage_blob_id) {
-@@ -1332,6 +1356,48 @@
+ 		if (set_drm_object_property(req, plane, "FB_DAMAGE_CLIPS", ddrm->damage_blob_id) <
+ 		    0) {
+@@ -1382,6 +1406,48 @@ static bool is_mode_null(drmModeModeInfoPtr mode)
  	return mode->hdisplay == 0;
  }
  
@@ -142,7 +142,7 @@ diff --git a/src/video/drm_shared.c b/src/video/drm_shared.c
  static void init_modes(struct display *disp, drmModeConnector *conn)
  {
  	struct video *video = disp->video;
-@@ -1396,6 +1462,7 @@
+@@ -1455,6 +1521,7 @@ static void bind_display(struct video *video, drmModeRes *res, drmModeConnector
  
  	ddrm->connector.id = conn->connector_id;
  	disp->dpms = drm_get_dpms(vdrm->fd, conn);
@@ -151,12 +151,14 @@ diff --git a/src/video/drm_shared.c b/src/video/drm_shared.c
  
  	/* find a crtc for this connector */
 diff --git a/src/video/video.c b/src/video/video.c
+index bceb660..0d5201b 100644
 --- a/src/video/video.c
 +++ b/src/video/video.c
-@@ -244,6 +244,15 @@
+@@ -251,6 +251,15 @@ unsigned int display_get_height(struct display *disp)
+ 	return disp->height;
  }
  
- SHL_EXPORT
++SHL_EXPORT
 +enum panel_orientation display_get_panel_orientation(struct display *disp)
 +{
 +	if (!disp)
@@ -165,14 +167,14 @@ diff --git a/src/video/video.c b/src/video/video.c
 +	return disp->panel_orientation;
 +}
 +
-+SHL_EXPORT
+ SHL_EXPORT
  int display_get_state(struct display *disp)
  {
- 	if (!disp || !disp->video)
 diff --git a/src/video/video.h b/src/video/video.h
+index 3ef7b03..3ebf1c0 100644
 --- a/src/video/video.h
 +++ b/src/video/video.h
-@@ -74,6 +74,14 @@
+@@ -74,6 +74,14 @@ enum display_dpms {
  	DPMS_UNKNOWN,
  };
  
@@ -184,10 +186,10 @@ diff --git a/src/video/video.h b/src/video/video.h
 +	PANEL_ORIENTATION_LEFT,
 +};
 +
+ typedef bool (*video_get_mode_cb)(void *data, const char *gpu, const char *connector,
+ 				  unsigned int *width, unsigned int *height, unsigned int *rate);
  typedef void (*video_new_display_cb)(void *data, struct display *disp);
- typedef void (*video_refresh_display_cb)(void *data, struct display *disp);
- typedef void (*video_remove_display_cb)(void *data, struct display *disp);
-@@ -140,6 +148,7 @@
+@@ -143,6 +151,7 @@ void display_unregister_pageflip(struct display *disp, display_pageflip_cb cb, v
  
  unsigned int display_get_width(struct display *disp);
  unsigned int display_get_height(struct display *disp);
@@ -196,9 +198,10 @@ diff --git a/src/video/video.h b/src/video/video.h
  int display_set_dpms(struct display *disp, enum display_dpms state);
  enum display_dpms display_get_dpms(const struct display *disp);
 diff --git a/src/video/video_internal.h b/src/video/video_internal.h
+index e01d459..08eb76e 100644
 --- a/src/video/video_internal.h
 +++ b/src/video/video_internal.h
-@@ -89,6 +89,7 @@
+@@ -89,6 +89,7 @@ struct display {
  	unsigned int flags;
  	unsigned int width;
  	unsigned int height;
@@ -207,9 +210,10 @@ diff --git a/src/video/video_internal.h b/src/video/video_internal.h
  	struct video *video;
  
 diff --git a/tests/test_text.c b/tests/test_text.c
+index 4b24949..992674a 100644
 --- a/tests/test_text.c
 +++ b/tests/test_text.c
-@@ -15,13 +15,18 @@
+@@ -15,13 +15,18 @@ void kmscon_font_ref(struct kmscon_font *font) {}
  void kmscon_font_unref(struct kmscon_font *font) {}
  void display_ref(struct display *disp) {}
  void display_unref(struct display *disp) {}
@@ -230,7 +234,7 @@ diff --git a/tests/test_text.c b/tests/test_text.c
  }
  
  static int dummy_set_calls;
-@@ -36,6 +41,12 @@
+@@ -36,6 +41,12 @@ static void dummy_unset(struct kmscon_text *txt)
  	dummy_unset_calls++;
  }
  
@@ -243,16 +247,15 @@ diff --git a/tests/test_text.c b/tests/test_text.c
  static struct kmscon_text_ops dummy_ops = {
  	.name = "dummytest",
  	.owner = NULL,
-@@ -43,7 +54,48 @@
+@@ -43,8 +54,48 @@ static struct kmscon_text_ops dummy_ops = {
  	.destroy = NULL,
  	.set = dummy_set,
  	.unset = dummy_unset,
 +	.rotate = dummy_rotate,
  };
-+
+ 
 +static void test_panel_orientation(void)
 +{
-+	static const char *rotations[] = {"normal", "right", "upside-down", "left"};
 +	struct display *disp = (struct display *)0x1; /* opaque to the stubs */
 +	struct kmscon_font font = {0}, other_font = {0};
 +	struct kmscon_text *txt;
@@ -263,7 +266,7 @@ diff --git a/tests/test_text.c b/tests/test_text.c
 +		panel = p;
 +		for (u = 0; u < 4; u++) {
 +			/* An unknown backend exercises the fallback constructor too. */
-+			assert(kmscon_text_new(&txt, "missing", rotations[u], disp) == 0);
++			assert(kmscon_text_new(&txt, "missing", (enum Orientation)u, disp) == 0);
 +			effective = (p + u) % 4;
 +			assert(kmscon_text_get_orientation(txt) == effective);
 +			/* Font sizing happens before set() in 10.0. */
@@ -282,17 +285,18 @@ diff --git a/tests/test_text.c b/tests/test_text.c
 +			}
 +			kmscon_text_unref(txt);
 +		}
-+		assert(kmscon_text_new(&txt, NULL, NULL, disp) == 0);
++		assert(kmscon_text_new(&txt, NULL, OR_NORMAL, disp) == 0);
 +		assert(kmscon_text_get_orientation(txt) == p);
 +		kmscon_text_unref(txt);
 +	}
 +	kmscon_text_unregister(dummy_ops.name);
 +	assert(kmscon_text_rotate(NULL, OR_NORMAL) == -EINVAL);
 +}
- 
++
  int main(void)
  {
-@@ -72,5 +124,7 @@
+ 	struct kmscon_text txt = {0};
+@@ -70,5 +121,7 @@ int main(void)
  	assert(ret == -EINVAL);
  	assert(dummy_set_calls == 1); /* not called again */
  

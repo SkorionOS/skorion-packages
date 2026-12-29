@@ -1,4 +1,4 @@
-"""Offline contracts and executable C regressions for the kmscon 10.0.4 port.
+"""Offline contracts and executable C regressions for the kmscon 10.1.3 port.
 
 Run with KMSCON_SOURCE_TARBALL pointing at the checksum-verified official archive
 for strict patch/integration tests. KMSCON_TEST_INCLUDE may point at a directory
@@ -19,7 +19,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'local/kmscon'
 PATCH = PACKAGE / '0001-auto-detect-panel-orientation.patch'
-ARCHIVE_SHA256 = '6918c748c26e9c8cfe81783400be3732792a73e532d6235f40c4b332ca4fde0b'
+ARCHIVE_SHA256 = 'e4695251af0ea8584bcd9eb5e426ecdee4b2ef76fb826a9e39c56fc482021e9e'
 
 
 def function(source, signature):
@@ -44,7 +44,7 @@ def added_source(path):
 class KmsconPackageContract(unittest.TestCase):
     def test_stable_source_and_checksum(self):
         recipe = (PACKAGE / 'PKGBUILD').read_text()
-        self.assertIn('pkgver=10.0.4', recipe)
+        self.assertIn('pkgver=10.1.3', recipe)
         self.assertIn('$url/archive/refs/tags/v$pkgver.tar.gz', recipe)
         self.assertIn(ARCHIVE_SHA256, recipe)
         self.assertNotIn('SKIP', recipe)
@@ -73,7 +73,7 @@ class KmsconPackageContract(unittest.TestCase):
         self.assertNotIn('uterm_display', PATCH.read_text())
         renderer = added_source('src/render/text.c')
         self.assertEqual(renderer.count('display_get_panel_orientation(disp)'), 1)
-        self.assertIn('before backend init and font sizing', renderer)
+        self.assertIn('before backend initialization', renderer)
         drm = added_source('src/video/drm_shared.c')
         self.assertIn('disp->panel_orientation = read_panel_orientation(vdrm->fd, conn)', drm)
         self.assertIn('"rotation", DRM_MODE_ROTATE_0', drm)
@@ -204,12 +204,12 @@ class PatchedSourceIntegration(CCompilerMixin, unittest.TestCase):
         if not archive:
             raise unittest.SkipTest('Set KMSCON_SOURCE_TARBALL for source integration tests')
         if hashlib.sha256(Path(archive).read_bytes()).hexdigest() != ARCHIVE_SHA256:
-            raise AssertionError('Archive SHA256 does not match official v10.0.4 source')
+            raise AssertionError('Archive SHA256 does not match official v10.1.3 source')
         cls.tmp = tempfile.TemporaryDirectory(prefix='kmscon-source-')
         cls.addClassCleanup(cls.tmp.cleanup)
         with tarfile.open(archive) as tar:
             tar.extractall(cls.tmp.name, filter='data')
-        cls.source = Path(cls.tmp.name) / 'kmscon-10.0.4'
+        cls.source = Path(cls.tmp.name) / 'kmscon-10.1.3'
         run = subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(PATCH)],
                              cwd=cls.source, capture_output=True, text=True, check=True)
         if re.search(r'offset|fuzz|FAILED|reject', run.stdout + run.stderr, re.I):

@@ -1,7 +1,7 @@
 # Maintainer: Derek J. Clark <derekjohn dot clark at gmail dot com>
 pkgname=steam-removable-media-git
 _gitdir=steam-removable-media
-pkgver=26.06.r44.f145be1
+pkgver=26.12.r47.85ff796
 pkgrel=1
 pkgdesc="Automounts and imports removable media as a Steam library"
 arch=('any')
@@ -13,7 +13,7 @@ optdepends=()
 provides=('steam-removable-media')
 makedepends=('git')
 conflicts=('jupiter-hw-support')
-_tag=f145be1084fee6b6f7cb442d81c740e806211184
+_tag=85ff796915f403c72e19e6f846c831eefae9dafe
 source=("${_gitdir}::git+https://github.com/honjow/${_gitdir}.git#tag=${_tag}")
 sha256sums=('SKIP')
 pkgver() {

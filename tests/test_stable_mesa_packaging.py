@@ -1,6 +1,6 @@
 """Offline regression checks for the coordinated stable Mesa split families.
 
-The sources were verified against the official 26.2.4 archive and its wrap files.
+The sources were verified against the official 26.3.3 archive and its wrap files.
 ELF fixtures are compiled, never executed. No pacman database, system libraries,
 network, or full Mesa build is needed. This is not a clean-chroot build test.
 
@@ -30,7 +30,7 @@ SPLITS = (
 )
 GALLIUM = "r300,r600,radeonsi,nouveau,virgl,svga,llvmpipe,softpipe,iris,crocus,i915,zink,d3d12,asahi,freedreno"
 VULKAN = "amd,freedreno,intel,intel_hasvk,swrast,virtio,microsoft-experimental,nouveau,asahi,gfxstream"
-LAYERS = "device-select,intel-nullhw,overlay,screenshot,anti-lag,vram-report-limit"
+LAYERS = "device-select,intel-nullhw,overlay,screenshot,vram-report-limit"
 
 
 def bash(recipe, script, *, env=None, cwd=None, check=True):
@@ -53,8 +53,8 @@ class StableMesaRecipeTests(unittest.TestCase):
             with self.subTest(recipe=recipe):
                 subprocess.run(["bash", "-n", str(recipe)], check=True)
                 result = bash(recipe, 'printf "%s\\n" "$_pkgver" "$epoch:$pkgver-$pkgrel"')
-                release = 4 if name == "lib32-mesa" else 1
-                self.assertEqual(result.stdout.splitlines(), ["26.2.4", f"1:26.2.4.sk-{release}"])
+                release = 1
+                self.assertEqual(result.stdout.splitlines(), ["26.3.3", f"1:26.3.3.sk-{release}"])
 
     def test_complete_source_manifest_is_verified_and_shared(self):
         manifests = []
@@ -62,22 +62,22 @@ class StableMesaRecipeTests(unittest.TestCase):
             sources = array(recipe, "source")
             sha256 = array(recipe, "sha256sums")
             blake2 = array(recipe, "b2sums")
-            self.assertEqual(len(sources), 32)
+            self.assertEqual(len(sources), 33)
             self.assertEqual(len(sha256), len(sources))
             self.assertEqual(len(blake2), len(sources))
             self.assertEqual(sources[:2], [
-                "https://archive.mesa3d.org/mesa-26.2.4.tar.xz",
-                "https://archive.mesa3d.org/mesa-26.2.4.tar.xz.sig",
+                "https://archive.mesa3d.org/mesa-26.3.3.tar.xz",
+                "https://archive.mesa3d.org/mesa-26.3.3.tar.xz.sig",
             ])
-            self.assertEqual(sha256[0], "bce5f7fbebb934373b86c999a064d52fb5065878dc57f287f95346648ec832e9")
-            self.assertEqual(blake2[0], "28506a9366e3c031acbb52924e43b0ec098f44a3ac3bb839ec2a86fa0faf83652347704b0e58bdc447aaebae5a2a254e5456e0b893755fd7721e57d6b614ecc4")
+            self.assertEqual(sha256[0], "36d5dd6f96244ceb3ab27e93cd20da63c8c57800151d032955d4d7adc81df025")
+            self.assertEqual(blake2[0], "75db5d47fe7dda4a6514687f461f6dd5a7110ad6640a3bc3458bb390b392c92d67431635a799e3356c552855b17210e797e3af7ae0280ef026b696a17909187d")
             self.assertEqual([i for i, value in enumerate(sha256) if value == "SKIP"], [1])
             self.assertEqual([i for i, value in enumerate(blake2) if value == "SKIP"], [1])
             # Hash canonical (source, SHA256, BLAKE2) tuples so Bash associative
             # array iteration order cannot hide a misaligned crate checksum.
             manifest = "\n".join(sorted("\t".join(row) for row in zip(sources, sha256, blake2))) + "\n"
             self.assertEqual(hashlib.sha256(manifest.encode()).hexdigest(),
-                             "513d074436959906ec1680ff74bc5c8ce770c6104fa67350a908856d955d815b")
+                             "f0b9ddb095a7f76c3edaf5e746ea3dbf30ccfb1eac9df4a006a44dd96412e7af")
             manifests.append(manifest)
             self.assertEqual(len(array(recipe, "validpgpkeys")), 6)
         self.assertEqual(*manifests)
@@ -91,6 +91,9 @@ class StableMesaRecipeTests(unittest.TestCase):
             self.assertIn(f"-D gallium-drivers={GALLIUM}\n", text)
             self.assertIn(f"-D vulkan-drivers={VULKAN}\n", text)
             self.assertIn(f"-D vulkan-layers={LAYERS}\n", text)
+            self.assertNotIn("libVkLayer_MESA_anti_lag.so", text)
+            self.assertIn("venus-protocol", array(recipe, "makedepends"))
+            self.assertIn("python-lxml", array(recipe, "makedepends"))
             self.assertIn("-D video-codecs=all\n", text)
             self.assertIn('CFLAGS+=" -g1"', text)
             self.assertIn('CXXFLAGS+=" -g1"', text)
@@ -100,7 +103,7 @@ class StableMesaRecipeTests(unittest.TestCase):
             self.assertNotIn("vulkan-manifest-per-architecture=false", text)
             self.assertIn("_pick vkradeon $icddir/radeon_icd.*.json", text)
             self.assertIn("-D sysprof=" + ("true" if name == "mesa" else "false"), text)
-            # pycparser is only needed by etnaviv's hwdb generator in 26.2.4;
+            # pycparser is only needed by etnaviv's hwdb generator in 26.3.3;
             # etnaviv is not among this repository's enabled Gallium drivers.
             self.assertNotIn("etnaviv", GALLIUM.split(","))
 
@@ -108,10 +111,10 @@ class StableMesaRecipeTests(unittest.TestCase):
         for name, recipe in RECIPES.items():
             with tempfile.TemporaryDirectory() as tmp:
                 src = Path(tmp)
-                (src / "mesa-26.2.4").mkdir()
+                (src / "mesa-26.3.3").mkdir()
                 bash(recipe, 'srcdir=$PWD; prepare', cwd=src)
-                release = 4 if name == "lib32-mesa" else 1
-                self.assertEqual((src / "mesa-26.2.4" / "VERSION").read_text(), f"26.2.4-arch1.{release}\n")
+                release = 1
+                self.assertEqual((src / "mesa-26.3.3" / "VERSION").read_text(), f"26.3.3-arch1.{release}\n")
                 header = (src / "d3d12-infoqueue-fwd.h").read_text()
                 for line in ("#ifndef __ASSEMBLER__", "#ifndef __ID3D12InfoQueue_FWD_DEFINED__",
                              "#ifdef __cplusplus", "struct ID3D12InfoQueue;",

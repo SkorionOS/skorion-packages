@@ -6,8 +6,8 @@
 # Contributor: David Herrmann <dh.herrmann@googlemail dot com>
 
 pkgname=kmscon
-pkgver=10.0.4
-pkgrel=1
+pkgver=10.1.3
+pkgrel=2
 pkgdesc='Kernel Mode Setting (KMS) and DRM based virtual Console Emulator'
 arch=('x86_64')
 url='https://github.com/kmscon/kmscon'
@@ -47,8 +47,8 @@ source=(
   "$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
   "0001-auto-detect-panel-orientation.patch"
 )
-sha256sums=('6918c748c26e9c8cfe81783400be3732792a73e532d6235f40c4b332ca4fde0b'
-            '567a0adfcdd1ef6a8b02a6d8de173b991a115cf553458c7dd55e4537eedb67c4')
+sha256sums=('e4695251af0ea8584bcd9eb5e426ecdee4b2ef76fb826a9e39c56fc482021e9e'
+            '43cfcdeba93a2762214f58ed6a60091236742ec1ce137d59ebca7d5de5f6f7fb')
 
 prepare() {
   cd "$srcdir/$pkgname-$pkgver"
