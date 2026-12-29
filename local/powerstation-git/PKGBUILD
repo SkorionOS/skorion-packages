@@ -1,7 +1,7 @@
 # Maintainer: William Edwards <shadowapex@gmail.com>
 pkgname=powerstation-git
 _pkgbase=powerstation
-pkgver=v0.8.1.r14.g1570f05
+pkgver=v0.10.3.r155.g3bf5493
 pkgrel=1
 pkgdesc="Open source performance daemon with DBus interface"
 arch=('x86_64')
@@ -21,8 +21,24 @@ sha256sums=('SKIP'
 )
 
 pkgver() {
-  cd "$srcdir/${_pkgbase}"
-  git describe --long --tags | sed 's/\([^-]*-g\)/r\1/;s/-/./g'
+  cd "$srcdir/${_pkgbase}" || return 1
+
+  # The dev fork does not necessarily carry upstream release tags.
+  local version count commit
+  [[ $(git rev-parse --is-shallow-repository) == false ]] || return 1
+  version=$(awk '
+    /^[[:space:]]*\[package\][[:space:]]*$/ { in_package = 1; next }
+    /^[[:space:]]*\[/ { in_package = 0 }
+    in_package && /^[[:space:]]*version[[:space:]]*=/ {
+      split($0, fields, "\"")
+      print fields[2]
+      exit
+    }
+  ' Cargo.toml) || return 1
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  count=$(git rev-list --count HEAD) || return 1
+  commit=$(git rev-parse --short HEAD) || return 1
+  printf 'v%s.r%s.g%s\n' "$version" "$count" "$commit"
 }
 
 prepare() {

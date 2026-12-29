@@ -2,7 +2,7 @@
 
 _pkgname=MangoHud
 pkgname=mangohud-sk-git
-pkgver=0.8.3.r114.ge5ff6e0
+pkgver=0.8.5.r2870.gbd58d64
 pkgrel=1
 pkgdesc="A Vulkan overlay layer for monitoring FPS, temperatures, CPU/GPU load and more"
 url='https://github.com/honjow/MangoHud'
@@ -14,6 +14,7 @@ makedepends=(
     'dbus'
     'git'
     'glslang'
+    'gperf'
     'libxnvctrl'
     'libxrandr'
     'meson'
@@ -25,7 +26,8 @@ makedepends=(
     'yaml-cpp'
 )
 depends=(
-    'gcc-libs'
+    'libgcc'
+    'libstdc++'
     'glew'
     'glfw'
     'glibc'
@@ -34,6 +36,7 @@ depends=(
     'libdrm'
     'libglvnd'
     'libx11'
+    'libxcb'
     'libxi'
     'libxkbcommon'
     'mesa'
@@ -60,8 +63,18 @@ source=(
 sha256sums=('SKIP')
 
 pkgver() {
-    cd $_pkgname
-    git describe --tags --long --abbrev=7 | sed 's/^v//;s/-rc[0-9]\+-/-/;s/\([^-]*-g\)/r\1/;s/-/./g'
+    cd "$_pkgname"
+    local _version _revision _commit
+    # Upstream prerelease tags reset git-describe's revision count and may
+    # be absent on our fork. Use the project's numeric version and the
+    # total reachable commit count, which increases on non-forced merges.
+    _version=$(sed -nE "s/^[[:space:]]*version[[:space:]]*:[[:space:]]*'v?([0-9]+\.[0-9]+\.[0-9]+)(-rc[0-9]+)?'.*/\1/p" meson.build | head -n 1)
+    [[ "$_version" =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
+    [[ "$(git rev-parse --is-shallow-repository)" == false ]] || return 1
+    _revision=$(git rev-list --count HEAD) || return
+    _commit=$(git rev-parse --short=7 HEAD) || return
+    [[ "$_revision" =~ ^[0-9]+$ && "$_commit" =~ ^[0-9a-f]{7,}$ ]] || return 1
+    printf '%s.r%s.g%s\n' "$_version" "$_revision" "$_commit"
 }
 
 prepare() {
