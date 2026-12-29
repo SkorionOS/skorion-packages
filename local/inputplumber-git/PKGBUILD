@@ -1,7 +1,7 @@
 # Maintainer: William Edwards <shadowapex@gmail.com>
 pkgname=inputplumber-git
 _pkgbase=inputplumber
-pkgver=v0.82.0.r97.g86b0c6a
+pkgver=v0.86.1.r101.g2a747b8
 pkgrel=1
 pkgdesc="Open source input router and remapper daemon for Linux"
 arch=('x86_64')
@@ -27,8 +27,8 @@ prepare() {
 	cd "$srcdir/${_pkgbase}"
 	# The fork may omit upstream release tags. Update this tag and commit together
 	# when rebasing dev onto a newer stable release; keep pkgver() based on git describe.
-	local upstream_tag=v0.82.0
-	local upstream_commit=d951ef9df713a3ad3a88645a8c07b79ea5592274
+	local upstream_tag=v0.86.1
+	local upstream_commit=0b3e1f263918e69899469c9720dc230dc3d9dca6
 	local tag_commit
 	if ! git show-ref --verify --quiet "refs/tags/${upstream_tag}"; then
 		git fetch --no-tags https://github.com/ShadowBlip/InputPlumber.git \
