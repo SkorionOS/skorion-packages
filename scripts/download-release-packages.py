@@ -214,7 +214,14 @@ def release_assets(url):
     with tempfile.TemporaryDirectory() as directory:
         metadata = Path(directory) / 'release.json'
         fetch(url, metadata, api_metadata=True)
-        return json.loads(metadata.read_text())['assets']
+        document = json.loads(metadata.read_text())
+        assets = document.get('assets') if isinstance(document, dict) else None
+        if not isinstance(assets, list) or not assets:
+            raise ValueError('Release metadata has no assets')
+        if any(not isinstance(asset, dict) or not isinstance(asset.get('name'), str)
+               or not asset['name'] for asset in assets):
+            raise ValueError('Invalid release asset metadata')
+        return assets
 
 
 def main():
@@ -224,9 +231,18 @@ def main():
     parser.add_argument('--output', type=Path, default=Path('output'))
     parser.add_argument('--database', type=Path, help='Download exactly this database package set')
     parser.add_argument('--check-database', type=Path, help='Check database against selected latest versions; no package downloads')
+    parser.add_argument('--count-assets', action='store_true', help='Count all package assets, including retained history; metadata only')
     args = parser.parse_args()
+    if args.count_assets and (args.database or args.check_database):
+        parser.error('--count-assets cannot be combined with database modes')
     url = f'https://api.github.com/repos/{args.repository}/releases/tags/{args.tag}'
     assets = release_assets(url)
+    if args.count_assets:
+        count = sum(asset['name'].endswith('.pkg.tar.zst') for asset in assets)
+        if not count:
+            raise ValueError('Release has no package assets')
+        print(count)
+        return
     if args.database:
         entries = database_entries(args.database)
         selected = [a for a in assets if unquote(a['name']) in entries]

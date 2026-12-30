@@ -98,7 +98,8 @@ class MesaPairTests(unittest.TestCase):
                     member.size = len(desc)
                     archive.addfile(member, io.BytesIO(desc))
 
-            def fetch(url, dest):
+            def fetch(url, dest, *, api_metadata=False):
+                self.assertEqual(api_metadata, url.endswith('/releases/tags/latest'))
                 if url.endswith('/releases/tags/latest'):
                     dest.write_text(json.dumps({'assets': assets}))
                 else:

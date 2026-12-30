@@ -167,13 +167,14 @@ printf '%s\\n' "$*"
 
     def test_xonedo_retains_fork_and_requires_matching_firmware(self):
         self.assertEqual(self.values("xonedo-sk-dkms", "source"), [
-            "git+https://github.com/honjow/xonedo.git"
+            "git+https://github.com/honjow/xonedo.git#branch=master"
         ])
         self.assertIn("xone-dongle-firmware>=2.0.0",
                       self.values("xonedo-sk-dkms", "depends"))
         self.assertIn("xonedo-dkms", self.values("xonedo-sk-dkms", "conflicts"))
         self.assertIn("xone-dkms", self.values("xonedo-sk-dkms", "provides"))
-        self.assertEqual(self.values("xonedo-sk-dkms", "pkgrel"), ["2"])
+        self.assertEqual(self.values("xonedo-sk-dkms", "pkgrel"), ["1"])
+        self.assertTrue(self.values("xonedo-sk-dkms", "pkgver")[0].startswith("0.6.2.r"))
 
     @unittest.skipUnless(VERCMP, "set VERCMP or install pacman's vercmp for ordering checks")
     def test_all_repairs_upgrade_published_versions(self):

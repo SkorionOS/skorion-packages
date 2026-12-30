@@ -100,6 +100,38 @@ class PackageSetTests(unittest.TestCase):
                 module.fetch('https://api.github.com.evil.invalid/repos/owner/repo',
                              Path('/tmp/unused'), api_metadata=True)
 
+    def test_count_assets_counts_history_without_downloading(self):
+        fixtures = [asset('foo-1-1-any.pkg.tar.zst'), asset('foo-2-1-any.pkg.tar.zst'),
+                    asset('skorion.db.tar.gz')]
+        with patch('sys.argv', ['download-release-packages.py', 'owner/repo', '--count-assets']), \
+                patch.object(module, 'fetch', side_effect=lambda url, path, **kw:
+                             path.write_text(json.dumps({'assets': fixtures}))) as fetch, \
+                redirect_stdout(io.StringIO()) as output:
+            module.main()
+        self.assertEqual(output.getvalue(), '2\n')
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(fetch.call_args.args[0], 'https://api.github.com/repos/owner/repo/releases/tags/latest')
+        self.assertEqual(fetch.call_args.kwargs, {'api_metadata': True})
+
+    def test_count_assets_refuses_incomplete_metadata(self):
+        for document in ({'message': 'API rate limit exceeded'}, {'assets': None}, {'assets': []},
+                         {'assets': [{}]}, {'assets': [{'name': None}]},
+                         {'assets': [{'name': 'skorion.db'}]}, []):
+            with self.subTest(document=document), \
+                    patch('sys.argv', ['download-release-packages.py', 'owner/repo', '--count-assets']), \
+                    patch.object(module, 'fetch', side_effect=lambda url, path, **kw:
+                                 path.write_text(json.dumps(document))), \
+                    redirect_stdout(io.StringIO()) as output, self.assertRaises(ValueError):
+                module.main()
+            self.assertEqual(output.getvalue(), '')
+
+    def test_count_assets_propagates_http_failure(self):
+        with patch('sys.argv', ['download-release-packages.py', 'owner/repo', '--count-assets']), \
+                patch.object(module, 'fetch', side_effect=subprocess.CalledProcessError(22, 'curl')), \
+                redirect_stdout(io.StringIO()) as output, self.assertRaises(subprocess.CalledProcessError):
+            module.main()
+        self.assertEqual(output.getvalue(), '')
+
     def test_snapshot_digest_comes_from_database(self):
         with tempfile.TemporaryDirectory() as directory:
             item = asset('foo-1-1-any.pkg.tar.zst')
@@ -257,6 +289,15 @@ class PublicationWorkflowTests(unittest.TestCase):
         self.assertIn('--check-database output/skorion.db.tar.gz', text)
         document = yaml.load(text, Loader=yaml.BaseLoader)
         self.assertEqual(document['concurrency']['cancel-in-progress'], 'false')
+
+    def test_publish_count_reuses_authenticated_metadata_fetch(self):
+        document = yaml.load((ROOT / '.github/workflows/build.yml').read_text(), Loader=yaml.BaseLoader)
+        step = next(step for step in document['jobs']['release']['steps']
+                    if step.get('name') == 'Get package count from latest release')
+        self.assertEqual(step['env']['GH_TOKEN'], '${{ secrets.GITHUB_TOKEN }}')
+        self.assertIn('scripts/download-release-packages.py "$GITHUB_REPOSITORY" --count-assets', step['run'])
+        self.assertNotIn('curl', step['run'])
+        self.assertNotIn('if', step)
 
     def test_snapshot_index_collection_and_release_are_exact(self):
         document = yaml.load((ROOT / '.github/workflows/build.yml').read_text(), Loader=yaml.BaseLoader)

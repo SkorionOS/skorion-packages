@@ -783,14 +783,14 @@ jobs:
           path: output/
       
       - name: Get package count from latest release
-        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "==> 从 latest release 统计包数量"
           mkdir -p output
-          
-          # 从 release assets 统计包数量（所有模式都从 latest 统计）
-          pkg_count=$(curl -s "https://api.github.com/repos/${{ github.repository }}/releases/tags/latest" | \
-            jq '[.assets[] | select(.name | endswith(".pkg.tar.zst"))] | length')
+
+          # Reuse authenticated metadata fetching with bounded retries and validation.
+          pkg_count=$(python3 scripts/download-release-packages.py "$GITHUB_REPOSITORY" --count-assets)
           
           echo "$pkg_count" > /tmp/pkg_count.txt
           echo "==> 仓库总包数: $pkg_count"
@@ -802,7 +802,7 @@ jobs:
           echo "datetime=$(date +'%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_OUTPUT
           
           # 统计包数量（从 latest release）
-          pkg_count=$(cat /tmp/pkg_count.txt 2>/dev/null || echo "0")
+          pkg_count=$(cat /tmp/pkg_count.txt)
           echo "package_count=$pkg_count" >> $GITHUB_OUTPUT
           
           # 统计本次构建的新包数量
