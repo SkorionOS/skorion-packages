@@ -3,8 +3,8 @@
 
 _pkgname=xonedo
 pkgname=xonedo-sk-dkms
-pkgver=0.5.8.r1.gf97d11e
-pkgrel=2
+pkgver=0.6.2.r2.ga356a02
+pkgrel=1
 pkgdesc='Modern Linux driver for Xbox One and Xbox Series X|S controllers via the official dongle only'
 arch=('x86_64')
 url='https://github.com/honjow/xonedo.git'
@@ -16,12 +16,25 @@ conflicts=('xonedo-dkms'
            'xone-dkms'
            'xow')
 provides=('xone-dkms')
-source=("git+https://github.com/honjow/xonedo.git")
+source=("git+https://github.com/honjow/xonedo.git#branch=master")
 sha256sums=('SKIP')
 
 pkgver() {
   cd "$srcdir/$_pkgname"
-  git describe --long --tags | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+  # The fork includes upstream history but may not publish upstream release tags.
+  # Pin the baseline tag and peeled commit to prevent a stale or moved tag
+  # from generating an incorrect package version.
+  local upstream_tag=v0.6.2
+  local upstream_commit=c00e1622c9226cca94fef2a7e8b8d7cde814d61e
+  if ! git show-ref --verify --quiet "refs/tags/$upstream_tag"; then
+    git fetch --no-tags https://github.com/dlundqvist/xone.git "refs/tags/$upstream_tag:refs/tags/$upstream_tag" || return 1
+  fi
+  if [[ "$(git rev-parse "$upstream_tag^{commit}")" != "$upstream_commit" ]] ||
+     ! git merge-base --is-ancestor "$upstream_commit" HEAD; then
+    error "xonedo upstream baseline does not match $upstream_tag"
+    return 1
+  fi
+  git describe --long --tags --match "$upstream_tag" | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
 }
 
 package() {
