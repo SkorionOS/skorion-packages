@@ -508,6 +508,8 @@ jobs:
       
       # Keep every historical asset; select the latest version locally.
       - name: Download verified latest packages (snapshot mode)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/download-release-packages.py "${{ github.repository }}"
 
       # 增量模式不需要额外操作（包已实时上传到 latest）
@@ -657,6 +659,8 @@ jobs:
       
       - name: Check database consistency
         id: check-db
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p output
           # Extra historical assets are intentional. Compare only selected latest
@@ -673,6 +677,8 @@ jobs:
 
       - name: Download verified latest packages for database rebuild
         if: steps.check-db.outputs.needs_rebuild == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/download-release-packages.py "${{ github.repository }}"
 
       - name: Regenerate complete database
@@ -883,6 +889,8 @@ jobs:
       
       - name: Download verified packages for dated snapshot
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.create_snapshot)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # Use precisely the generated DB, not a second moving latest selection.
           python3 scripts/download-release-packages.py "${{ github.repository }}" \

@@ -85,6 +85,21 @@ class PackageSetTests(unittest.TestCase):
             self.assertIn(option, args)
         self.assertTrue(run.call_args.kwargs['check'])
 
+    def test_metadata_token_only_for_github_api_and_never_assets(self):
+        with patch.dict(os.environ, {'GH_TOKEN': 'fixture-secret'}), \
+                patch.object(module.subprocess, 'run') as run:
+            module.fetch('https://api.github.com/repos/owner/repo/releases/tags/latest',
+                         Path('/tmp/unused'), api_metadata=True)
+            self.assertIn('--header', run.call_args.args[0])
+            self.assertNotIn('fixture-secret', ' '.join(run.call_args.args[0]))
+            self.assertEqual(run.call_args.kwargs['input'], b'Authorization: Bearer fixture-secret\n')
+            module.fetch('https://example.invalid/pkg', Path('/tmp/unused'))
+            self.assertNotIn('--header', run.call_args.args[0])
+            self.assertNotIn('input', run.call_args.kwargs)
+            with self.assertRaisesRegex(ValueError, 'Unexpected release metadata host'):
+                module.fetch('https://api.github.com.evil.invalid/repos/owner/repo',
+                             Path('/tmp/unused'), api_metadata=True)
+
     def test_snapshot_digest_comes_from_database(self):
         with tempfile.TemporaryDirectory() as directory:
             item = asset('foo-1-1-any.pkg.tar.zst')

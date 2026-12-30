@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -11,14 +12,25 @@ import tempfile
 from urllib.parse import unquote
 
 
-def fetch(url, destination):
+def fetch(url, destination, *, api_metadata=False):
     # HTTP/1.1 avoids curl 92 (HTTP/2 stream errors); failures remain visible.
+    options = []
+    kwargs = {}
+    if api_metadata:
+        # Only the fixed GitHub REST API metadata URL may receive credentials;
+        # asset URLs are untrusted and must never receive the Actions token.
+        if not url.startswith('https://api.github.com/repos/'):
+            raise ValueError('Unexpected release metadata host')
+        token = os.getenv('GH_TOKEN')
+        if token:
+            options = ['--header', '@-']
+            kwargs['input'] = f'Authorization: Bearer {token}\n'.encode()
     subprocess.run([
         'curl', '--fail', '--show-error', '--silent', '--location', '--http1.1',
         '--retry', '4', '--retry-all-errors', '--retry-delay', '3',
         '--connect-timeout', '30', '--max-time', '1800',
-        url, '--output', str(destination),
-    ], check=True)
+        *options, url, '--output', str(destination),
+    ], check=True, **kwargs)
 
 
 def package_identity(filename):
@@ -201,7 +213,7 @@ def verify_package_manifest(before_assets, after_assets, selected):
 def release_assets(url):
     with tempfile.TemporaryDirectory() as directory:
         metadata = Path(directory) / 'release.json'
-        fetch(url, metadata)
+        fetch(url, metadata, api_metadata=True)
         return json.loads(metadata.read_text())['assets']
 
 
