@@ -51,9 +51,38 @@ if [[ "$PACKAGE_NAME" == "chimeraos-device-quirks-sk" ]]; then
   DEPENDENCIES_PACKAGES+=" bankstown"
 fi
 
+# A sibling job can briefly remove skorion.db while replacing the rolling
+# release assets. Retry the full sync, never the subsequent package changes.
+sync_build_databases() {
+  local delay output status line missing
+  for delay in 2 4 8 16 0; do
+    if output=$(LC_ALL=C pacman -Sy 2>&1); then
+      printf '%s\n' "$output"
+      return 0
+    else
+      status=$?
+    fi
+    printf '%s\n' "$output" >&2
+
+    missing=false
+    while IFS= read -r line; do
+      case "$line" in
+        "error: failed retrieving file 'skorion.db' from "*": The requested URL returned error: 404") missing=true ;;
+        "error: failed to synchronize all databases (failed to retrieve some files)") ;;
+        "error:"*) return "$status" ;;
+      esac
+    done <<< "$output"
+    if [[ "$missing" != true || "$delay" == 0 ]]; then
+      return "$status"
+    fi
+    echo "  → Temporary skorion.db 404; retrying database sync in ${delay}s" >&2
+    sleep "$delay"
+  done
+}
+
 pacman-key --init
 pacman-key --populate archlinux
-pacman -Sy
+sync_build_databases
 
 echo "  → Removing packages: $REMOVE_PACKAGES"
 for package in $REMOVE_PACKAGES; do
